@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -39,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -47,50 +51,46 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private data class EciPdfItem(val uri: String, val name: String)
-private data class EciVillageGroup(val name: String, val pdfs: List<EciPdfItem>)
+private data class EciVillageFolder(val id: String, val name: String, val pdfs: List<EciPdfItem>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EciVoterListsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val groups = remember { mutableStateListOf<EciVillageGroup>() }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var villageName by remember { mutableStateOf("") }
-    var targetVillage by remember { mutableStateOf("") }
+    val folders = remember { mutableStateListOf<EciVillageFolder>() }
+    var currentFolderId by remember { mutableStateOf<String?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var folderName by remember { mutableStateOf("") }
     var selectedPdf by remember { mutableStateOf<EciPdfItem?>(null) }
 
     LaunchedEffect(Unit) {
-        groups.clear()
-        groups.addAll(readGroups(context))
+        folders.clear()
+        folders.addAll(readFolders(context))
     }
 
-    fun saveGroups() = writeGroups(context, groups.toList())
+    fun persist() = writeFolders(context, folders.toList())
+    val currentFolder = folders.firstOrNull { it.id == currentFolderId }
 
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { selected ->
-        if (selected.isNotEmpty()) {
-            val name = targetVillage.trim()
-            if (name.isNotEmpty()) {
-                selected.forEach { uri ->
-                    runCatching {
-                        context.contentResolver.takePersistableUriPermission(
-                            uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
-                    }
+        val folderId = currentFolderId
+        if (selected.isNotEmpty() && folderId != null) {
+            selected.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
                 }
-                val existing = groups.firstOrNull { it.name.equals(name, ignoreCase = true) }
-                val oldUris = existing?.pdfs?.map { it.uri }?.toSet().orEmpty()
-                val newItems = selected
-                    .filterNot { it.toString() in oldUris }
+            }
+            val index = folders.indexOfFirst { it.id == folderId }
+            if (index >= 0) {
+                val folder = folders[index]
+                val knownUris = folder.pdfs.map { it.uri }.toSet()
+                val additions = selected.filterNot { it.toString() in knownUris }
                     .map { uri -> EciPdfItem(uri.toString(), displayName(context, uri)) }
-                val index = groups.indexOfFirst { it.name.equals(name, ignoreCase = true) }
-                if (index >= 0) {
-                    groups[index] = groups[index].copy(pdfs = groups[index].pdfs + newItems)
-                } else {
-                    groups.add(EciVillageGroup(name, newItems))
-                }
-                saveGroups()
+                folders[index] = folder.copy(pdfs = folder.pdfs + additions)
+                persist()
             }
         }
     }
@@ -101,64 +101,92 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
             title = selectedPdf!!.name,
             onBack = { selectedPdf = null }
         )
-    } else {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("ECI वोटर लिस्ट PDF") },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "वापस")
-                        }
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(currentFolder?.name ?: "ECI वोटर लिस्ट") },
+                navigationIcon = {
+                    IconButton(onClick = {
+                        if (currentFolderId != null) currentFolderId = null else onBack()
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "वापस")
                     }
-                )
-            }
-        ) { padding ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (currentFolder == null) {
                 Text(
-                    "एक गाँव की कई PDF हो सकती हैं। उसी गाँव का नाम देकर PDF जोड़ें; सभी फाइलें उसी समूह में रहेंगी।",
+                    "हर गाँव का अपना फोल्डर बनाएँ। उस फोल्डर के अंदर उस गाँव की सभी वोटर लिस्ट PDF रहेंगी।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(onClick = { villageName = ""; showAddDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { folderName = ""; showCreateFolder = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text("गाँव के लिए PDF जोड़ें")
+                    Spacer(Modifier.size(8.dp))
+                    Text("नया गाँव फोल्डर बनाएँ")
                 }
-                if (groups.isEmpty()) {
-                    Text("अभी कोई PDF समूह नहीं है। ECI/CEO पोर्टल से डाउनलोड की गई PDF यहाँ चुनें।", style = MaterialTheme.typography.bodyMedium)
+                if (folders.isEmpty()) {
+                    Text("अभी कोई फोल्डर नहीं है। शुरू करने के लिए नया गाँव फोल्डर बनाएँ।")
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(groups, key = { it.name.lowercase() }) { group ->
+                        items(folders, key = { it.id }) { folder ->
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().clickable { currentFolderId = folder.id },
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("${group.pdfs.size} PDF फाइल", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                    group.pdfs.forEach { pdf ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().clickable { selectedPdf = pdf }.padding(vertical = 5.dp),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                        ) {
-                                            Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                            Spacer(Modifier.padding(horizontal = 4.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                Text(pdf.name, style = MaterialTheme.typography.bodySmall)
-                                                Text("खोलने के लिए टैप करें", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                            }
-                                        }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                                    Spacer(Modifier.size(14.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(folder.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("${folder.pdfs.size} PDF लिस्ट", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    TextButton(onClick = {
-                                        targetVillage = group.name
-                                        pdfPicker.launch(arrayOf("application/pdf"))
-                                    }) {
-                                        Icon(Icons.Default.Add, contentDescription = null)
-                                        Text("इसी गाँव में और PDF जोड़ें")
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "फोल्डर खोलें", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "इस गाँव की सभी PDF यहाँ रहेंगी। नई वोटर लिस्ट जोड़ने के लिए नीचे टैप करें।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = { pdfPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("इस फोल्डर में PDF जोड़ें")
+                }
+                if (currentFolder.pdfs.isEmpty()) {
+                    Text("यह फोल्डर अभी खाली है। इसमें एक या अधिक PDF जोड़ें।")
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(currentFolder.pdfs, key = { it.uri }) { pdf ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { selectedPdf = pdf },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                    Spacer(Modifier.size(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(pdf.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("PDF खोलने के लिए टैप करें", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
@@ -169,29 +197,35 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
         }
     }
 
-    if (showAddDialog) {
+    if (showCreateFolder) {
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("गाँव का नाम") },
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("नया गाँव फोल्डर") },
             text = {
                 OutlinedTextField(
-                    value = villageName,
-                    onValueChange = { villageName = it },
-                    label = { Text("गाँव / समूह") },
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    label = { Text("गाँव का नाम") },
                     singleLine = true
                 )
             },
             confirmButton = {
                 Button(
-                    enabled = villageName.isNotBlank(),
+                    enabled = folderName.isNotBlank() && folders.none { it.name.equals(folderName.trim(), true) },
                     onClick = {
-                        targetVillage = villageName.trim()
-                        showAddDialog = false
-                        pdfPicker.launch(arrayOf("application/pdf"))
+                        val newFolder = EciVillageFolder(
+                            id = java.util.UUID.randomUUID().toString(),
+                            name = folderName.trim(),
+                            pdfs = emptyList()
+                        )
+                        folders.add(newFolder)
+                        persist()
+                        currentFolderId = newFolder.id
+                        showCreateFolder = false
                     }
-                ) { Text("PDF चुनें") }
+                ) { Text("फोल्डर बनाएँ") }
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("रद्द करें") } }
+            dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text("रद्द करें") } }
         )
     }
 }
@@ -207,8 +241,9 @@ private fun displayName(context: Context, uri: Uri): String {
     return name
 }
 
-private fun readGroups(context: Context): List<EciVillageGroup> {
-    val raw = context.getSharedPreferences("eci_voter_pdf_groups", Context.MODE_PRIVATE).getString("groups", null) ?: return emptyList()
+private fun readFolders(context: Context): List<EciVillageFolder> {
+    val raw = context.getSharedPreferences("eci_voter_pdf_groups", Context.MODE_PRIVATE)
+        .getString("groups", null) ?: return emptyList()
     return runCatching {
         val array = JSONArray(raw)
         (0 until array.length()).map { i ->
@@ -218,19 +253,28 @@ private fun readGroups(context: Context): List<EciVillageGroup> {
                 val pdf = pdfArray.getJSONObject(j)
                 EciPdfItem(pdf.getString("uri"), pdf.getString("name"))
             }
-            EciVillageGroup(obj.getString("name"), pdfs)
+            EciVillageFolder(
+                id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                name = obj.getString("name"),
+                pdfs = pdfs
+            )
         }
     }.getOrDefault(emptyList())
 }
 
-private fun writeGroups(context: Context, groups: List<EciVillageGroup>) {
+private fun writeFolders(context: Context, folders: List<EciVillageFolder>) {
     val array = JSONArray()
-    groups.forEach { group ->
+    folders.forEach { folder ->
         val pdfs = JSONArray()
-        group.pdfs.forEach { pdf ->
+        folder.pdfs.forEach { pdf ->
             pdfs.put(JSONObject().put("uri", pdf.uri).put("name", pdf.name))
         }
-        array.put(JSONObject().put("name", group.name).put("pdfs", pdfs))
+        array.put(
+            JSONObject()
+                .put("id", folder.id)
+                .put("name", folder.name)
+                .put("pdfs", pdfs)
+        )
     }
     context.getSharedPreferences("eci_voter_pdf_groups", Context.MODE_PRIVATE)
         .edit().putString("groups", array.toString()).apply()
