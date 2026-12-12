@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -57,6 +57,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
     var showAddDialog by remember { mutableStateOf(false) }
     var villageName by remember { mutableStateOf("") }
     var targetVillage by remember { mutableStateOf("") }
+    var selectedPdf by remember { mutableStateOf<EciPdfItem?>(null) }
 
     LaunchedEffect(Unit) {
         groups.clear()
@@ -78,66 +79,87 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                         )
                     }
                 }
-                val newItems = selected.map { uri -> EciPdfItem(uri.toString(), displayName(context, uri)) }
+                val existing = groups.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                val oldUris = existing?.pdfs?.map { it.uri }?.toSet().orEmpty()
+                val newItems = selected
+                    .filterNot { it.toString() in oldUris }
+                    .map { uri -> EciPdfItem(uri.toString(), displayName(context, uri)) }
                 val index = groups.indexOfFirst { it.name.equals(name, ignoreCase = true) }
-                if (index >= 0) groups[index] = groups[index].copy(pdfs = groups[index].pdfs + newItems)
-                else groups.add(EciVillageGroup(name, newItems))
+                if (index >= 0) {
+                    groups[index] = groups[index].copy(pdfs = groups[index].pdfs + newItems)
+                } else {
+                    groups.add(EciVillageGroup(name, newItems))
+                }
                 saveGroups()
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("ECI वोटर लिस्ट PDF") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "वापस")
+    if (selectedPdf != null) {
+        EciPdfReaderScreen(
+            uriString = selectedPdf!!.uri,
+            title = selectedPdf!!.name,
+            onBack = { selectedPdf = null }
+        )
+    } else {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("ECI वोटर लिस्ट PDF") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "वापस")
+                        }
                     }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "एक गाँव की कई PDF हो सकती हैं। उसी गाँव का नाम देकर PDF जोड़ें; सभी फाइलें उसी समूह में रहेंगी।",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(onClick = { villageName = ""; showAddDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.padding(horizontal = 4.dp))
-                Text("गाँव के लिए PDF जोड़ें")
+                )
             }
-            if (groups.isEmpty()) {
-                Text("अभी कोई PDF समूह नहीं है। ECI/CEO पोर्टल से डाउनलोड की गई PDF यहाँ चुनें।", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(groups, key = { it.name.lowercase() }) { group ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${group.pdfs.size} PDF फाइल", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                group.pdfs.forEach { pdf ->
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.padding(horizontal = 4.dp))
-                                        Text(pdf.name, style = MaterialTheme.typography.bodySmall)
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "एक गाँव की कई PDF हो सकती हैं। उसी गाँव का नाम देकर PDF जोड़ें; सभी फाइलें उसी समूह में रहेंगी।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = { villageName = ""; showAddDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.padding(horizontal = 4.dp))
+                    Text("गाँव के लिए PDF जोड़ें")
+                }
+                if (groups.isEmpty()) {
+                    Text("अभी कोई PDF समूह नहीं है। ECI/CEO पोर्टल से डाउनलोड की गई PDF यहाँ चुनें।", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(groups, key = { it.name.lowercase() }) { group ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("${group.pdfs.size} PDF फाइल", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    group.pdfs.forEach { pdf ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().clickable { selectedPdf = pdf }.padding(vertical = 5.dp),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Spacer(Modifier.padding(horizontal = 4.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(pdf.name, style = MaterialTheme.typography.bodySmall)
+                                                Text("खोलने के लिए टैप करें", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
                                     }
-                                }
-                                TextButton(onClick = {
-                                    targetVillage = group.name
-                                    pdfPicker.launch(arrayOf("application/pdf"))
-                                }) {
-                                    Icon(Icons.Default.Add, contentDescription = null)
-                                    Text("इसी गाँव में और PDF जोड़ें")
+                                    TextButton(onClick = {
+                                        targetVillage = group.name
+                                        pdfPicker.launch(arrayOf("application/pdf"))
+                                    }) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                        Text("इसी गाँव में और PDF जोड़ें")
+                                    }
                                 }
                             }
                         }
