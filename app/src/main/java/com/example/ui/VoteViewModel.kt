@@ -29,7 +29,8 @@ enum class AppScreen {
     VOTE_COUNTING,
     VOTE_COUNTING_RESULTS,
     RECYCLE_BIN,
-    FILE
+    FILE,
+    ECI_VOTER_LISTS
 }
 
 data class CheckSummary(
