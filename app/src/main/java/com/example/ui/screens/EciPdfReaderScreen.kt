@@ -54,18 +54,18 @@ fun EciPdfReaderScreen(
     var pageCount by remember(uriString) { mutableIntStateOf(0) }
     var bitmap by remember(uriString) { mutableStateOf<Bitmap?>(null) }
     var loading by remember(uriString) { mutableStateOf(true) }
-    var error by remember(uriString) { mutableStateOf<String?>(null) }
+    var errorMessage by remember(uriString) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(uriString, pageIndex) {
         loading = true
-        error = null
+        errorMessage = null
         bitmap = null
         val result = withContext(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(uriString)
                 val descriptor: ParcelFileDescriptor =
                     context.contentResolver.openFileDescriptor(uri, "r")
-                        ?: error("PDF फाइल नहीं खुल सकी")
+                        ?: throw IllegalStateException("PDF फाइल नहीं खुल सकी")
                 descriptor.use { pfd ->
                     PdfRenderer(pfd).use { renderer ->
                         if (renderer.pageCount == 0) {
@@ -90,7 +90,7 @@ fun EciPdfReaderScreen(
         }
         bitmap = result.first
         if (result.second > 0) pageCount = result.second
-        error = result.third
+        errorMessage = result.third
         loading = false
     }
 
@@ -131,8 +131,8 @@ fun EciPdfReaderScreen(
         ) {
             when {
                 loading -> CircularProgressIndicator()
-                error != null -> Text(
-                    text = error ?: "PDF पढ़ने में समस्या आई",
+                errorMessage != null -> Text(
+                    text = errorMessage ?: "PDF पढ़ने में समस्या आई",
                     modifier = Modifier.padding(24.dp),
                     color = MaterialTheme.colorScheme.error
                 )
