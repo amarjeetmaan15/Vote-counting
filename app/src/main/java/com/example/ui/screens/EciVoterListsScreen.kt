@@ -42,17 +42,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 private const val ECI_ROLL_URL = "https://voters.eci.gov.in/?content_type=cms&language=1"
 private const val RAJASTHAN_CEO_URL = "https://election.rajasthan.gov.in/"
+private const val RAJASTHAN_SEC_URL = "https://sec.rajasthan.gov.in/"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EciVoterListsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var selectedPortal by remember { mutableStateOf("eci") }
+    var selectedPortal by remember { mutableStateOf("sec") }
     var loading by remember { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageError by remember { mutableStateOf<String?>(null) }
 
-    val startUrl = if (selectedPortal == "eci") ECI_ROLL_URL else RAJASTHAN_CEO_URL
+    val startUrl = when (selectedPortal) {
+        "eci" -> ECI_ROLL_URL
+        "ceo" -> RAJASTHAN_CEO_URL
+        else -> RAJASTHAN_SEC_URL
+    }
 
     DisposableEffect(webView) {
         onDispose {
@@ -101,22 +106,34 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                 ) { Text("ECI पोर्टल") }
                 Button(
                     onClick = {
-                        if (selectedPortal != "rajasthan") {
-                            selectedPortal = "rajasthan"
+                        if (selectedPortal != "sec") {
+                            selectedPortal = "sec"
                             loading = true
                             pageError = null
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = selectedPortal != "rajasthan"
+                    enabled = selectedPortal != "sec"
+                ) { Text("राजस्थान SEC") }
+                Button(
+                    onClick = {
+                        if (selectedPortal != "ceo") {
+                            selectedPortal = "ceo"
+                            loading = true
+                            pageError = null
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = selectedPortal != "ceo"
                 ) { Text("राजस्थान CEO") }
             }
 
             Text(
-                text = if (selectedPortal == "eci")
-                    "भारत निर्वाचन आयोग की आधिकारिक वेबसाइट से Electoral Roll PDF खोजें।"
-                else
-                    "राजस्थान के मुख्य निर्वाचन अधिकारी की आधिकारिक वेबसाइट से मतदाता सूची खोजें।",
+                text = when (selectedPortal) {
+                    "eci" -> "लोकसभा और विधानसभा की भाग संख्या (Part) के अनुसार आधिकारिक Electoral Roll PDF खोजें।"
+                    "ceo" -> "राजस्थान CEO पोर्टल पर विधानसभा क्षेत्र और मतदान केंद्र की मतदाता सूची देखें।"
+                    else -> "नगर निकाय और पंचायत चुनावों की जिला, स्थानीय निकाय/पंचायत समिति और वार्ड-वार सूची के लिए राजस्थान राज्य निर्वाचन आयोग खोलें।"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -204,13 +221,13 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                     }
                 },
                 update = { view ->
-                    if (view.url != startUrl && (view.url == null || (selectedPortal == "eci" && !view.url!!.startsWith("https://voters.eci.gov.in")) || (selectedPortal == "rajasthan" && !view.url!!.startsWith("https://election.rajasthan.gov.in")))) {
+                    if (view.url != startUrl && (view.url == null || (selectedPortal == "eci" && !view.url!!.startsWith("https://voters.eci.gov.in")) || (selectedPortal == "ceo" && !view.url!!.startsWith("https://election.rajasthan.gov.in")) || (selectedPortal == "sec" && !view.url!!.startsWith("https://sec.rajasthan.gov.in")))) {
                         view.loadUrl(startUrl)
                     }
                 }
             )
             Text(
-                text = "PDF डाउनलोड होने पर Android के Downloads फोल्डर में सेव होगी। अभी ऐप केवल आधिकारिक पोर्टल से खोज/डाउनलोड करता है; वोटर डेटा पढ़ना अगला चरण है।",
+                text = "चुने हुए सरकारी पोर्टल पर जिला/क्षेत्र/वार्ड या भाग चुनकर PDF डाउनलोड करें। डाउनलोड के बाद ऐप में PDF पढ़ने और वोटर डेटा निकालने का अगला चरण जोड़ा जाएगा।",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
