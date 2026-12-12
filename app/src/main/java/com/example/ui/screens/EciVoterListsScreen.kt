@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
@@ -31,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -50,13 +48,12 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var selectedPortal by remember { mutableStateOf("eci") }
     var loading by remember { mutableStateOf(true) }
-    var progress by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageError by remember { mutableStateOf<String?>(null) }
 
     val startUrl = if (selectedPortal == "eci") ECI_ROLL_URL else RAJASTHAN_CEO_URL
 
-    DisposableEffect(Unit) {
+    DisposableEffect(webView) {
         onDispose {
             webView?.apply {
                 stopLoading()
@@ -177,7 +174,6 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                         }
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progress = newProgress
                                 loading = newProgress < 100
                             }
                         }
@@ -192,7 +188,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                                     setTitle(fileName)
                                     setDescription("सरकारी पोर्टल से वोटर लिस्ट डाउनलोड हो रही है")
                                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                                    setDestinationInExternalFilesDir(ctx, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
                                     setAllowedOverMetered(true)
                                     setAllowedOverRoaming(false)
                                 }
