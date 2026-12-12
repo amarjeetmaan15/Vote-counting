@@ -42,6 +42,7 @@ import com.example.ui.screens.CheckVotersResultsScreen
 import com.example.ui.screens.CheckVotersScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.FileManagementScreen
+import com.example.ui.screens.EciVoterListsScreen
 import com.example.ui.screens.RecycleBinScreen
 import com.example.ui.screens.VoteCountingResultsScreen
 import com.example.ui.screens.VoteCountingScreen
@@ -206,6 +207,7 @@ fun VoteAppMain(
                             viewModel.currentScreen.value = AppScreen.RECYCLE_BIN
                         },
                         onNavigateToFile = { viewModel.currentScreen.value = AppScreen.FILE },
+                        onNavigateToEciVoterLists = { viewModel.currentScreen.value = AppScreen.ECI_VOTER_LISTS },
                         onFileSelected = { uri ->
                             viewModel.loadExcelFromUri(context, uri) { success, msg ->
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -276,6 +278,12 @@ fun VoteAppMain(
                         onRestoreAll = { viewModel.restoreAllFromRecycleBin() },
                         onPermanentlyDeleteVoter = { voterId -> viewModel.permanentlyDeleteVoter(voterId) },
                         onEmptyRecycleBin = { viewModel.emptyRecycleBin() }
+                    )
+                }
+
+                AppScreen.ECI_VOTER_LISTS -> {
+                    EciVoterListsScreen(
+                        onBack = { viewModel.currentScreen.value = AppScreen.HOME }
                     )
                 }
 
