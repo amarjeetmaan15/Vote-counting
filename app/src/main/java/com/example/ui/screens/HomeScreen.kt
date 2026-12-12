@@ -79,6 +79,7 @@ fun HomeScreen(
     onNavigateToVoteCounting: () -> Unit,
     onNavigateToRecycleBin: () -> Unit,
     onNavigateToFile: () -> Unit,
+    onNavigateToEciVoterLists: () -> Unit,
     onFileSelected: (Uri) -> Unit,
     onMoveAllToRecycleBin: () -> Unit,
     onClearAllData: () -> Unit,
@@ -108,6 +109,29 @@ fun HomeScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item {
+            Card(
+                onClick = onNavigateToEciVoterLists,
+                modifier = Modifier.fillMaxWidth().testTag("card_eci_voter_lists"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("ECI वोटर लिस्ट PDF", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("एक गाँव की एक से अधिक PDF को एक समूह में रखें", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
         // Compact Excel data status
         item {
             Card(
