@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
 import android.webkit.CookieManager
@@ -11,61 +14,87 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 
-private const val ECI_ROLL_URL = "https://voters.eci.gov.in/"
+private const val ECI_ROLL_URL = "https://voters.eci.gov.in/download-eroll"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EciVoterListsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val downloadManager = remember(context) {
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
     var loading by remember { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var downloadMessage by remember { mutableStateOf("PDF डाउनलोड होने पर फोन के Downloads फ़ोल्डर में मिलेगी।") }
+    var downloadMessage by remember {
+        mutableStateOf("ECI पोर्टल में State → District → Assembly Constituency → Part चुनें।")
+    }
+    var downloadId by remember { mutableStateOf<Long?>(null) }
+    var completedDownloadId by remember { mutableStateOf<Long?>(null) }
+    var readingPdf by remember { mutableStateOf(false) }
+    var readProgress by remember { mutableStateOf(0f) }
+    var extractedText by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (id > 0L && id == downloadId) completedDownloadId = id
+            }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
 
     DisposableEffect(webView) {
         onDispose {
-            webView?.apply {
-                stopLoading()
-                destroy()
-            }
+            webView?.apply { stopLoading(); destroy() }
             webView = null
+        }
+    }
+
+    LaunchedEffect(completedDownloadId) {
+        val id = completedDownloadId ?: return@LaunchedEffect
+        readingPdf = true
+        readProgress = 0f
+        extractedText = null
+        downloadMessage = "PDF डाउनलोड हो गई। ऐप अब हिंदी और अंग्रेज़ी OCR से पढ़ रहा है…"
+        try {
+            extractedText = EciPdfOcrProcessor.readDownloadedPdf(context, downloadManager, id) { page, total ->
+                readProgress = page.toFloat() / total.coerceAtLeast(1)
+                downloadMessage = "PDF पढ़ी जा रही है: पेज $page / $total"
+            }
+            downloadMessage = "PDF डाउनलोड और पढ़ना पूरा हुआ। निकाला गया टेक्स्ट नीचे है।"
+        } catch (error: Exception) {
+            downloadMessage = "PDF डाउनलोड हुई, लेकिन पढ़ने में समस्या आई: \${error.message ?: "अज्ञात त्रुटि"}"
+        } finally {
+            readingPdf = false
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ECI वोटर लिस्ट डाउनलोड") },
+                title = { Text("ECI वोटर लिस्ट") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "वापस")
@@ -79,33 +108,26 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                text = "भारत निर्वाचन आयोग के आधिकारिक पोर्टल से Electoral Roll PDF खोलें। वहाँ उपलब्ध राज्य/क्षेत्र चुनें; यदि आधिकारिक प्रक्रिया राज्य CEO वेबसाइट पर ले जाए, तो उसी सरकारी डाउनलोड प्रक्रिया को जारी रखें।",
+                "भारत निर्वाचन आयोग के आधिकारिक Electoral Roll डाउनलोड पेज से सूची चुनें। State, District, Assembly Constituency और Part/Polling Station चुनकर PDF डाउनलोड करें।",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-
             if (loading) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    Modifier.fillMaxWidth().padding(8.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircularProgressIndicator()
-                    Text(" सरकारी पोर्टल खुल रहा है…", modifier = Modifier.padding(start = 10.dp))
+                    Text(" सरकारी ECI पोर्टल खुल रहा है…", Modifier.padding(start = 10.dp))
                 }
             }
-
             pageError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
             }
-
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { ctx ->
@@ -118,20 +140,14 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                         settings.setSupportMultipleWindows(false)
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 loading = true
                                 pageError = null
                             }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                loading = false
-                            }
-
+                            override fun onPageFinished(view: WebView?, url: String?) { loading = false }
                             override fun onReceivedError(
-                                view: WebView?,
-                                request: android.webkit.WebResourceRequest?,
+                                view: WebView?, request: android.webkit.WebResourceRequest?,
                                 error: android.webkit.WebResourceError?
                             ) {
                                 if (request?.isForMainFrame == true) {
@@ -140,75 +156,68 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
-
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loading = newProgress < 100
                             }
                         }
-
                         setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                             try {
-                                val parsedUri = Uri.parse(url)
-                                if (parsedUri.scheme != "https" && parsedUri.scheme != "http") {
-                                    Toast.makeText(ctx, "यह डाउनलोड लिंक समर्थित नहीं है। पोर्टल का सामान्य PDF डाउनलोड विकल्प इस्तेमाल करें।", Toast.LENGTH_LONG).show()
+                                val uri = Uri.parse(url)
+                                if (uri.scheme != "https" && uri.scheme != "http") {
+                                    Toast.makeText(ctx, "ECI का यह डाउनलोड लिंक समर्थित नहीं है।", Toast.LENGTH_LONG).show()
                                     return@DownloadListener
                                 }
-
-                                var fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                                var name = URLUtil.guessFileName(url, contentDisposition, mimeType)
                                     .substringAfterLast('/')
                                     .replace(Regex("[^A-Za-z0-9._-]"), "_")
                                     .take(120)
                                     .ifBlank { "ECI_Electoral_Roll.pdf" }
-                                if (mimeType?.contains("pdf", ignoreCase = true) == true &&
-                                    !fileName.endsWith(".pdf", ignoreCase = true)
-                                ) {
-                                    fileName += ".pdf"
-                                }
-
-                                val request = DownloadManager.Request(parsedUri).apply {
-                                    if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                                if (!name.endsWith(".pdf", ignoreCase = true)) name += ".pdf"
+                                val request = DownloadManager.Request(uri).apply {
+                                    setMimeType(mimeType?.takeIf { it.isNotBlank() } ?: "application/pdf")
                                     CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
                                         addRequestHeader("Cookie", it)
                                     }
                                     addRequestHeader("User-Agent", userAgent ?: settings.userAgentString)
-                                    setTitle(fileName)
+                                    setTitle(name)
                                     setDescription("ECI Electoral Roll PDF डाउनलोड हो रही है")
                                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                                    setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOCUMENTS, name)
                                     setAllowedOverMetered(true)
                                     setAllowedOverRoaming(false)
                                 }
-
-                                val manager = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                manager.enqueue(request)
-                                downloadMessage = "डाउनलोड शुरू हो गया: $fileName — पूरा होने पर Downloads फ़ोल्डर में मिलेगा।"
-                                Toast.makeText(ctx, "PDF डाउनलोड शुरू हो गया। नोटिफिकेशन में प्रगति देखें।", Toast.LENGTH_LONG).show()
-                            } catch (e: Exception) {
-                                downloadMessage = "डाउनलोड शुरू नहीं हो सका। कृपया पोर्टल से दोबारा प्रयास करें।"
-                                Toast.makeText(ctx, "डाउनलोड शुरू नहीं हो सका: ${e.message}", Toast.LENGTH_LONG).show()
+                                downloadId = downloadManager.enqueue(request)
+                                completedDownloadId = null
+                                extractedText = null
+                                downloadMessage = "डाउनलोड शुरू: $name"
+                                Toast.makeText(ctx, "PDF डाउनलोड शुरू हो गई। पूरी होते ही ऐप उसे पढ़ेगा।", Toast.LENGTH_LONG).show()
+                            } catch (error: Exception) {
+                                downloadMessage = "डाउनलोड शुरू नहीं हो सका: \${error.message ?: "त्रुटि"}"
+                                Toast.makeText(ctx, downloadMessage, Toast.LENGTH_LONG).show()
                             }
                         })
-
                         loadUrl(ECI_ROLL_URL)
                     }
                 },
-                update = { view ->
-                    if (view.url == null) view.loadUrl(ECI_ROLL_URL)
-                }
+                update = { if (it.url == null) it.loadUrl(ECI_ROLL_URL) }
             )
-
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = downloadMessage,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
+                Text(downloadMessage, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
+            if (readingPdf) LinearProgressIndicator(progress = { readProgress }, modifier = Modifier.fillMaxWidth())
+            extractedText?.let { result ->
+                Card(Modifier.fillMaxWidth().heightIn(max = 260.dp).padding(8.dp)) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Text("PDF से निकाला गया टेक्स्ट", style = MaterialTheme.typography.titleSmall)
+                        Text(result, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
             }
         }
     }
