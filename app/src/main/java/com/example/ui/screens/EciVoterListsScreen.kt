@@ -85,7 +85,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
             }
             downloadMessage = "PDF डाउनलोड और पढ़ना पूरा हुआ। निकाला गया टेक्स्ट नीचे है।"
         } catch (error: Exception) {
-            downloadMessage = "PDF डाउनलोड हुई, लेकिन पढ़ने में समस्या आई: \${error.message ?: "अज्ञात त्रुटि"}"
+            downloadMessage = "PDF डाउनलोड हुई, लेकिन पढ़ने में समस्या आई: ${error.message ?: "अज्ञात त्रुटि"}"
         } finally {
             readingPdf = false
         }
@@ -193,7 +193,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                                 downloadMessage = "डाउनलोड शुरू: $name"
                                 Toast.makeText(ctx, "PDF डाउनलोड शुरू हो गई। पूरी होते ही ऐप उसे पढ़ेगा।", Toast.LENGTH_LONG).show()
                             } catch (error: Exception) {
-                                downloadMessage = "डाउनलोड शुरू नहीं हो सका: \${error.message ?: "त्रुटि"}"
+                                downloadMessage = "डाउनलोड शुरू नहीं हो सका: ${error.message ?: "त्रुटि"}"
                                 Toast.makeText(ctx, downloadMessage, Toast.LENGTH_LONG).show()
                             }
                         })

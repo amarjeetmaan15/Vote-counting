@@ -21,7 +21,7 @@ android {
   }
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "\${rootDir}/my-upload-key.jks"
+      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
       keyAlias = "upload"
@@ -29,7 +29,7 @@ android {
     }
     create("persistentDebug") {
       val debugKeystorePath = System.getenv("VOTECOUNTING_DEBUG_KEYSTORE")
-        ?: "\${System.getProperty("user.home")}/.android/debug.keystore"
+        ?: "${System.getProperty("user.home")}/.android/debug.keystore"
       storeFile = file(debugKeystorePath)
       storePassword = "android"
       keyAlias = "androiddebugkey"
