@@ -46,6 +46,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
         mutableStateOf("ECI पोर्टल में State → District → Assembly Constituency → Part चुनें।")
     }
     var downloadId by remember { mutableStateOf<Long?>(null) }
+    val currentDownloadId by rememberUpdatedState(downloadId)
     var completedDownloadId by remember { mutableStateOf<Long?>(null) }
     var readingPdf by remember { mutableStateOf(false) }
     var readProgress by remember { mutableStateOf(0f) }
@@ -55,7 +56,7 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (id > 0L && id == downloadId) completedDownloadId = id
+                if (id > 0L && id == currentDownloadId) completedDownloadId = id
             }
         }
         ContextCompat.registerReceiver(
@@ -152,13 +153,38 @@ fun EciVoterListsScreen(onBack: () -> Unit) {
                             ) {
                                 if (request?.isForMainFrame == true) {
                                     loading = false
-                                    pageError = "ECI पोर्टल अभी नहीं खुल रहा। इंटरनेट जाँचकर रीफ्रेश करें।"
+                                    pageError = "ECI पेज लोड नहीं हुआ: \${error?.description ?: "नेटवर्क त्रुटि"}"
                                 }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?, request: android.webkit.WebResourceRequest?,
+                                errorResponse: android.webkit.WebResourceResponse?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    loading = false
+                                    pageError = "ECI सर्वर ने HTTP \${errorResponse?.statusCode ?: "त्रुटि"} लौटाया। रीफ्रेश करें।"
+                                }
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?, detail: android.webkit.RenderProcessGoneDetail?
+                            ): Boolean {
+                                loading = false
+                                pageError = "ECI पेज का WebView प्रोसेस बंद हो गया। रीफ्रेश करके दोबारा खोलें।"
+                                return true
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loading = newProgress < 100
+                            }
+
+                            override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
+                                if (message?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                    pageError = "ECI वेबसाइट की JavaScript त्रुटि: \${message.message().take(180)}"
+                                }
+                                return true
                             }
                         }
                         setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
